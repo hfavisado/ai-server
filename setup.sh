@@ -22,4 +22,11 @@ case $render_gid in
 esac
 
 printf 'RENDER_GID=%s\n' "$render_gid" > .env
+mkdir -p models data/open-webui
+
 echo "Created .env with RENDER_GID=$render_gid."
+echo
+echo "Next:"
+echo "  1. scripts/check-host.sh      # preflight: RAM, GTT, model files, docker"
+echo "  2. scripts/fetch-model.sh     # download Qwen4-35B-A3B UD-IQ4_XS (~32 GB)"
+echo "  3. docker compose up -d"

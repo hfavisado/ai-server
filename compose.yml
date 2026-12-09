@@ -1,35 +1,54 @@
+name: ai-server
+
+# llama.cpp (Vulkan) serving Qwen4-35B-A3B with its n-gram embedding table
+# demand-paged from disk, plus Open WebUI pointed at the OpenAI-compatible API.
+#
+# The 20B-parameter PLE ("engram") table is the reason this fits on 32 GB: it is
+# a lookup structure, not per-token weights, so `-ot per_layer_token_embd=CPU`
+# plus `--load-mode mmap --lazy-mode on` keeps it on NVMe and pages in only the
+# n-gram entries each token actually hits.
+
 services:
-  ollama:
-    image: ollama/ollama:rocm
-    container_name: ollama
+  llama-server:
+    image: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-vulkan}
+    container_name: llama-server
     restart: unless-stopped
     devices:
-      - /dev/kfd
       - /dev/dri
     group_add:
       - video
-      - "${RENDER_GID:?Set RENDER_GID in .env}"
-    environment:
-      # 780M is gfx1103, which is not officially supported; this maps it to gfx1100
-      HSA_OVERRIDE_GFX_VERSION: "11.0.0"
-      OLLAMA_KEEP_ALIVE: "30m"
-      OLLAMA_FLASH_ATTENTION: "1"
-      OLLAMA_KV_CACHE_TYPE: "q8_0"
-      OLLAMA_MAX_LOADED_MODELS: "1"
+      - "${RENDER_GID:?Set RENDER_GID in .env (run ./setup.sh)}"
     volumes:
-      - ./data/ollama:/root/.ollama
+      - ./models:/models:ro
+    command: >
+      --model /models/${MODEL_FILE:-Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf}
+      --load-mode mmap
+      --lazy-mode on
+      -ot per_layer_token_embd=CPU
+      -ngl 99
+      --flash-attn on
+      -c ${CTX_SIZE:-32768}
+      -ctk q8_0
+      -ctv q8_0
+      --jinja
+      --host 0.0.0.0
+      --port 8080
+      --parallel 1
     ports:
-      - "127.0.0.1:11434:11434"
+      - "${LLAMA_BIND:-127.0.0.1}:${LLAMA_PORT:-8080}:8080"
 
   open-webui:
     image: ghcr.io/open-webui/open-webui:main
     container_name: open-webui
     restart: unless-stopped
-    depends_on: [ollama]
+    depends_on:
+      - llama-server
     environment:
-      OLLAMA_BASE_URL: "http://ollama:11434"
+      OPENAI_API_BASE_URLS: "http://llama-server:8080/v1"
+      OPENAI_API_KEYS: "sk-no-key-required"
+      ENABLE_OLLAMA_API: "false"
       WEBUI_AUTH: "true"
     volumes:
       - ./data/open-webui:/app/backend/data
     ports:
-      - "3000:8080"   # LAN access; change to 127.0.0.1:3000:8080 if using a reverse proxy
+      - "${WEBUI_BIND:-0.0.0.0}:${WEBUI_PORT:-3000}:8080"

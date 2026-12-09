@@ -3,7 +3,7 @@ set -eu
 
 repo_root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/ai-server-setup.XXXXXX")
-trap 'rm -f "$work_dir/setup.sh" "$work_dir/getent" "$work_dir/.env"; rmdir "$work_dir"' EXIT
+trap 'rm -rf "$work_dir"' EXIT
 
 cp "$repo_root/setup.sh" "$work_dir/setup.sh"
 cat > "$work_dir/getent" <<'EOF'
@@ -36,6 +36,10 @@ expect_failure() {
 
 run_setup valid
 printf 'RENDER_GID=105\n' | cmp - "$work_dir/.env"
+
+# setup.sh also creates the mount-point directories the compose file expects
+[ -d "$work_dir/models" ] || { echo "Setup did not create models/." >&2; exit 1; }
+[ -d "$work_dir/data/open-webui" ] || { echo "Setup did not create data/open-webui/." >&2; exit 1; }
 
 printf 'RENDER_GID=777\nOTHER_SETTING=keep\n' > "$work_dir/.env"
 expect_failure valid '.env already exists'
