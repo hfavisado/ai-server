@@ -150,6 +150,16 @@ pi
 Then `/login llama.cpp` (one-time; it accepts the URL and key), `/llama` to load a
 model, and `/model` to select it for the session.
 
+**Both models default to thinking on.** They emit `reasoning_content` and can burn
+a small `max_tokens` budget entirely on reasoning, returning an empty `content`
+with `finish_reason: length`. Either raise the budget, or disable it:
+
+```sh
+curl ... -d '{"chat_template_kwargs":{"enable_thinking":false}, ...}'
+```
+
+In Pi, `/thinking off` (or a suitable level) is the equivalent.
+
 Behaviour worth expecting:
 
 - The router runs with `--no-models-autoload`, so **nothing loads until you ask**
