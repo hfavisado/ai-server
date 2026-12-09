@@ -7,9 +7,12 @@ name: ai-server
 # Models load explicitly (--no-models-autoload) so the client decides when 20+ GB
 # of weights are pulled into RAM; --models-max 1 guarantees they never overlap.
 #
-# The Qwen4 flags are safe to apply globally: `-ot per_layer_token_embd=CPU` and
-# `--lazy-mode on` only match Qwen4's per-layer n-gram embedding table and are
-# no-ops for models that do not have one.
+# DO NOT add `--load-mode mmap` or `--lazy-mode on` to these global args. On
+# RADV/APU that makes the model resident both in the page cache and as Vulkan
+# device memory, so a 21.7 GiB model needs ~43 GiB of a 29.6 GiB machine and the
+# child dies with "radv/amdgpu: Not enough memory for command submission" ->
+# "device lost on Vulkan0". Those flags belong only to models that need them
+# (Qwen4's n-gram table); see models.ini and the README.
 
 services:
   llama-server:
@@ -33,9 +36,6 @@ services:
       -c ${CTX_SIZE:-32768}
       -ctk q8_0
       -ctv q8_0
-      --load-mode mmap
-      --lazy-mode on
-      -ot per_layer_token_embd=CPU
       --jinja
       --host 0.0.0.0
       --port 9931

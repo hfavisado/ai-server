@@ -27,10 +27,25 @@ table** ("engram"), and a ~2B MTP head — ~57B parameters, 32.0 GB on disk, mor
 than the 26.7–29.6 GB this box can address.
 
 It runs because the engram is a **lookup structure, not per-token weights**: only
-the bigram/trigram entries a token hits are read. So `-ot
-per_layer_token_embd=CPU` plus `--load-mode mmap --lazy-mode on` keeps it on NVMe
-and pages it in on demand. Those flags are set globally in `compose.yml` and are
-no-ops for the other two models.
+the bigram/trigram entries a token hits are read. So `load-mode = mmap`,
+`lazy-mode = on` and `override-tensor = per_layer_token_embd=CPU` keep it on NVMe
+and page it in on demand.
+
+**Those flags are per-model, not global.** They live in `models.ini`, which is not
+wired in by default. Applying them to every model is what breaks the stack: on
+RADV/APU the weights then occupy both the page cache and Vulkan device memory, and
+a 21.7 GiB model demands ~43 GiB of a 29.6 GiB machine. Measured failure:
+
+```
+radv/amdgpu: Not enough memory for command submission.
+E ggml_vulkan: device lost on Vulkan0
+terminate called after throwing an instance of 'vk::DeviceLostError'
+```
+
+To enable Qwen4, add `--models-preset /models.ini` to the command and mount
+`./models.ini:/models.ini:ro`. **Untested on this box** — Qwen4 is not in the
+default download, so treat the preset as a starting point rather than a proven
+configuration.
 
 ## Host prep (once)
 
@@ -173,8 +188,11 @@ with an INI file and `--models-preset` (keys are CLI args without leading dashes
 | --- | --- | --- | --- |
 | M4 Max, 64 GB | 546 GB/s | Qwen4 UD-Q4_K_M | 71.8 tok/s |
 | RX 7900 XTX | 960 GB/s | Qwen4 Q4 | 86–147 tok/s |
-| **UM780 XTX, 32 GB** | **~90 GB/s** | **Qwen3.6-35B Q4_K_M** | **~23–27 tok/s** |
-| **UM780 XTX, 32 GB** | **~90 GB/s** | **Qwen4 UD-IQ4_XS** | **~8–14 tok/s** |
+| **UM780 XTX, 32 GB** | **~90 GB/s** | **Qwen3.6-35B Q4_K_M** | **23.7 tok/s measured** |
+| **UM780 XTX, 32 GB** | **~90 GB/s** | **Qwen4 UD-IQ4_XS** | **~8–14 tok/s (est.)** |
+
+Measured on the reference box: 23.7 tok/s decode, 9 tokens, prompt 30 tokens with
+24 served from the prompt cache. Load time for the 22.1 GB model: **15 seconds**.
 
 Prefill is the other half: a few hundred tokens/sec on short prompts, falling with
 depth. A 30k-token prompt is tens of seconds to first output.
@@ -184,13 +202,16 @@ depth. A 30k-token prompt is tens of seconds to first output.
 1. **`MemTotal` under 28 GiB** — the BIOS UMA setting did not take.
 2. **OOM on load** — `gttsize` not raised, or `RENDER_GID` wrong so nothing is on
    the GPU and it all lands in host memory.
-3. **Very slow, disk thrashing** — the engram is being re-read constantly. Confirm
-   `-ot per_layer_token_embd=CPU` and `--lazy-mode on` reached the process:
-   `docker inspect llama-server | grep -A2 Cmd`.
-4. **Model missing from `/llama`** — check the `./models` layout: multi-file and
-   multimodal models each need their own subdirectory, and the router must be
-   restarted after files are added.
-5. **`unknown argument`** — the image predates a flag. Re-pull `server-vulkan`, or
+3. **"device lost on Vulkan0" / "Not enough memory for command submission"** —
+   `--load-mode mmap` or `--lazy-mode on` leaked into the global args. They belong
+   only to models with a per-layer embedding table, via `models.ini`. Without them
+   the model is allocated once, not twice.
+4. **Not enough room for a second model** — `--models-max 1` should prevent it;
+   `--models-memory-margin 1024` unloads LRU models until the new one fits.
+5. **Model missing from `/llama` or `/v1/models`** — check the `./models` layout:
+   multi-file and multimodal models each need their own subdirectory, and the
+   router must be restarted after files are added.
+6. **`unknown argument`** — the image predates a flag. Re-pull `server-vulkan`, or
    pin a known build.
 
 ## Licence
