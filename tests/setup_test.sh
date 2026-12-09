@@ -20,7 +20,7 @@ EOF
 chmod +x "$work_dir/getent"
 
 run_setup() {
-  (cd / && GROUP_RESULT=$1 PATH="$work_dir:$PATH" sh "$work_dir/setup.sh")
+  (cd / && GROUP_RESULT=$1 PATH="$work_dir:$PATH" sh "$work_dir/setup.sh" >/dev/null)
 }
 
 expect_failure() {
@@ -35,15 +35,15 @@ expect_failure() {
 }
 
 run_setup valid
-printf 'RENDER_GID=105\n' | cmp - "$work_dir/.env"
-
-# setup.sh also creates the mount-point directories the compose file expects
+grep -qx 'RENDER_GID=105' "$work_dir/.env"
+grep -qE '^LLAMA_API_KEY=[0-9a-f]{48}$' "$work_dir/.env"
 [ -d "$work_dir/models" ] || { echo "Setup did not create models/." >&2; exit 1; }
-[ -d "$work_dir/data/open-webui" ] || { echo "Setup did not create data/open-webui/." >&2; exit 1; }
 
-printf 'RENDER_GID=777\nOTHER_SETTING=keep\n' > "$work_dir/.env"
+# a second run must refuse and leave .env untouched
+before=$(cat "$work_dir/.env")
 expect_failure valid '.env already exists'
-printf 'RENDER_GID=777\nOTHER_SETTING=keep\n' | cmp - "$work_dir/.env"
+after=$(cat "$work_dir/.env")
+[ "$before" = "$after" ] || { echo "Setup modified an existing .env." >&2; exit 1; }
 rm "$work_dir/.env"
 
 for result in missing empty invalid; do

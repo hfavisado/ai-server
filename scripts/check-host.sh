@@ -1,6 +1,6 @@
 #!/bin/sh
-# Preflight check for the UM780 XTX (7840HS / Radeon 780M / 32 GB) running
-# Qwen4-35B-A3B UD-IQ4_XS. Read-only: changes nothing.
+# Preflight for the UM780 XTX (7840HS / Radeon 780M / 32 GB) running
+# llama.cpp in router mode. Read-only: changes nothing.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -25,10 +25,10 @@ echo "== memory =="
 mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
 mem_gib=$((mem_kb / 1048576))
 echo "  INFO  MemTotal ${mem_gib} GiB"
-if [ "$mem_gib" -lt 26 ]; then
-  note "less than 26 GiB visible to the OS; lower the BIOS UMA frame buffer to free RAM"
+if [ "$mem_gib" -lt 28 ]; then
+  note "less than 28 GiB visible to the OS; lower the BIOS UMA frame buffer"
 else
-  ok "at least 26 GiB visible to the OS"
+  ok "at least 28 GiB visible to the OS"
 fi
 
 # card numbering (card0/card1) is not stable across reboots, so find the device
@@ -49,35 +49,43 @@ gtt_gib=$((gtt_bytes / 1073741824))
 echo "  INFO  UMA VRAM ${vram_gib} GiB, GTT ${gtt_gib} GiB"
 
 if [ "$vram_gib" -gt 2 ]; then
-  note "UMA frame buffer is ${vram_gib} GiB; 0.5-2 GiB is better for this model"
+  note "UMA frame buffer is ${vram_gib} GiB; 0.5-1 GiB is better for this workload"
 else
   ok "UMA frame buffer is small (${vram_gib} GiB)"
 fi
-if [ "$gtt_gib" -lt 20 ]; then
-  note "GTT is ${gtt_gib} GiB; add amdgpu.gttsize=22528 ttm.pages_limit=5767168 to the kernel command line"
+if [ "$gtt_gib" -lt 23 ]; then
+  note "GTT is ${gtt_gib} GiB; add amdgpu.gttsize=24576 ttm.pages_limit=6291456 to the kernel command line"
 else
-  ok "GTT is ${gtt_gib} GiB"
+  ok "GTT is ${gtt_gib} GiB (enough for a 22 GB model plus KV)"
 fi
 
 echo
-echo "== model files =="
-need_total=32000000000
-have_total=0
-for f in models/*.gguf; do
-  [ -e "$f" ] || continue
-  sz=$(stat -c %s "$f")
-  have_total=$((have_total + sz))
-  printf '  INFO  %-55s %s\n' "$(basename "$f")" "$(numfmt --to=iec --suffix=B "$sz" 2>/dev/null || echo "$sz bytes")"
-done
-if [ "$have_total" -eq 0 ]; then
-  bad "no .gguf files in ./models (run scripts/fetch-model.sh)"
+echo "== config =="
+if [ -f .env ]; then
+  ok ".env present"
+  if grep -q '^LLAMA_API_KEY=.\+' .env; then ok "LLAMA_API_KEY is set"; else bad "LLAMA_API_KEY is empty in .env"; fi
+  if grep -q '^RENDER_GID=[0-9]\+' .env; then ok "RENDER_GID is set"; else bad "RENDER_GID missing from .env"; fi
 else
-  printf '  INFO  total %s\n' "$(numfmt --to=iec --suffix=B "$have_total" 2>/dev/null || echo "$have_total bytes")"
-  if [ "$have_total" -lt "$need_total" ]; then
-    note "total is below the ~32 GB expected for UD-IQ4_XS; both parts are required"
-  else
-    ok "both parts appear present"
-  fi
+  bad "no .env (run ./setup.sh)"
+fi
+
+echo
+echo "== models =="
+found=0
+if [ -d models ]; then
+  for d in models/*/; do
+    [ -d "$d" ] || continue
+    n=$(find "$d" -name '*.gguf' | wc -l)
+    sz=$(find "$d" -name '*.gguf' -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s}')
+    [ "$n" -gt 0 ] || continue
+    found=$((found + 1))
+    printf '  INFO  %-24s %d file(s), %s\n' "$(basename "$d")" "$n" "$(numfmt --to=iec --suffix=B "${sz:-0}" 2>/dev/null || echo "${sz} bytes")"
+  done
+fi
+if [ "$found" -eq 0 ]; then
+  bad "no models found (run scripts/fetch-model.sh)"
+else
+  ok "$found model(s) in ./models"
 fi
 
 echo

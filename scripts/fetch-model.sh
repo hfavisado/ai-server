@@ -1,57 +1,66 @@
 #!/bin/sh
-# Download Qwen4-35B-A3B (UD-IQ4_XS) into ./models.
+# Download GGUF models into ./models.
 #
-# The model ships as two files and both are required: part 1 is the ~20.5 GB
-# backbone, part 2 is the ~11.5 GB n-gram embedding table that llama.cpp keeps
-# on disk and pages in on demand.
+# Default set is ~40 GB: the coding model and the chat model.
+# Pass --with-qwen4 to add Qwen4-35B-A3B UD-IQ4_XS (+32 GB, runs at ~10 tok/s).
+#
+# Layout matters: multi-file and multimodal models must live in their own
+# subdirectory. llama.cpp's router treats each subdirectory as one model.
 set -eu
 
 cd "$(dirname "$0")/.."
 mkdir -p models
 
-REPO="unsloth/Qwen4-35B-A3B-GGUF"
-BASE="https://huggingface.co/${REPO}/resolve/main"
+BASE="https://huggingface.co"
 
+# dest-path : full URL
 FILES="
-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf
+qwen3.6-35b-a3b/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf|$BASE/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf
+gemma-4-26b-a4b/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf|$BASE/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf
+gemma-4-26b-a4b/mmproj-F16.gguf|$BASE/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/mmproj-F16.gguf
+"
+
+QWEN4_FILES="
+qwen4-35b-a3b/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf|$BASE/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+qwen4-35b-a3b/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf|$BASE/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf
 "
 
 download() {
-  src=$1
-  name=$(basename "$src")
-  dest="models/$name"
-
-  if [ -f "$dest" ]; then
-    echo "== $name already present, resuming if partial"
-  else
-    echo "== downloading $name"
-  fi
-
+  dest="models/$1"
+  url=$2
+  mkdir -p "$(dirname "$dest")"
+  echo "== $(basename "$dest")"
   if command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 5 --retry-delay 5 -C - -o "$dest" "$BASE/$src"
+    curl -fL --retry 5 --retry-delay 5 -C - -o "$dest" "$url"
   elif command -v wget >/dev/null 2>&1; then
-    wget -c -O "$dest" "$BASE/$src"
+    wget -c -O "$dest" "$url"
   else
     echo "Error: neither curl nor wget is available." >&2
     exit 1
   fi
 }
 
-printf '%s\n' "$FILES" | while read -r src; do
-  [ -n "$src" ] || continue
-  download "$src"
-done
+fetch_list() {
+  printf '%s\n' "$1" | while IFS='|' read -r dest url; do
+    [ -n "$dest" ] || continue
+    download "$dest" "$url"
+  done
+}
 
-if [ "${1:-}" = "--with-mtp" ]; then
-  echo "== downloading MTP draft head (optional, speculative decoding)"
-  curl -fL --retry 5 -C - -o models/dflash-Qwen4-35B-A3B-Q4_K_M.gguf \
-    "$BASE/MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf"
-fi
+fetch_list "$FILES"
+
+case "${1:-}" in
+  --with-qwen4) fetch_list "$QWEN4_FILES" ;;
+  "") ;;
+  *) echo "Unknown option: $1" >&2; exit 2 ;;
+esac
 
 echo
 echo "== result =="
-ls -lh models/
+find models -name '*.gguf' -printf '%10s  %p\n' 2>/dev/null | sort -k2 || ls -R models
 echo
-echo "Both parts of UD-IQ4_XS must be present. Total is about 32 GB."
-echo "Start the stack with: docker compose up -d"
+echo "Model names the router will expose are the subdirectory names:"
+ls -1 models 2>/dev/null | sed 's/^/  /'
+echo
+echo "Start the router with: docker compose up -d"
+echo "Then in Pi: /llama  (load a model), /model  (select it)"

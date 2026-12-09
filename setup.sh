@@ -21,12 +21,25 @@ case $render_gid in
     ;;
 esac
 
-printf 'RENDER_GID=%s\n' "$render_gid" > .env
-mkdir -p models data/open-webui
+if command -v openssl >/dev/null 2>&1; then
+  api_key=$(openssl rand -hex 24)
+else
+  api_key=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+fi
 
-echo "Created .env with RENDER_GID=$render_gid."
+{
+  printf 'RENDER_GID=%s\n' "$render_gid"
+  printf 'LLAMA_API_KEY=%s\n' "$api_key"
+} > .env
+mkdir -p models
+
+echo "Created .env with RENDER_GID=$render_gid and a generated LLAMA_API_KEY."
+echo
+echo "Client setup (Pi):"
+echo "  export LLAMA_BASE_URL=http://<this-host>:9931"
+echo "  export LLAMA_API_KEY=$api_key"
 echo
 echo "Next:"
 echo "  1. scripts/check-host.sh      # preflight: RAM, GTT, model files, docker"
-echo "  2. scripts/fetch-model.sh     # download Qwen4-35B-A3B UD-IQ4_XS (~32 GB)"
+echo "  2. scripts/fetch-model.sh     # download models (~40 GB total)"
 echo "  3. docker compose up -d"

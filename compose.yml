@@ -1,12 +1,15 @@
 name: ai-server
 
-# llama.cpp (Vulkan) serving Qwen4-35B-A3B with its n-gram embedding table
-# demand-paged from disk, plus Open WebUI pointed at the OpenAI-compatible API.
+# llama.cpp in ROUTER mode: one process, one OpenAI-compatible endpoint, many
+# GGUF models discovered from ./models and loaded on demand.
 #
-# The 20B-parameter PLE ("engram") table is the reason this fits on 32 GB: it is
-# a lookup structure, not per-token weights, so `-ot per_layer_token_embd=CPU`
-# plus `--load-mode mmap --lazy-mode on` keeps it on NVMe and pages in only the
-# n-gram entries each token actually hits.
+# Started with no --model, which is what puts llama-server into router mode.
+# Models load explicitly (--no-models-autoload) so the client decides when 20+ GB
+# of weights are pulled into RAM; --models-max 1 guarantees they never overlap.
+#
+# The Qwen4 flags are safe to apply globally: `-ot per_layer_token_embd=CPU` and
+# `--lazy-mode on` only match Qwen4's per-layer n-gram embedding table and are
+# no-ops for models that do not have one.
 
 services:
   llama-server:
@@ -21,34 +24,21 @@ services:
     volumes:
       - ./models:/models:ro
     command: >
-      --model /models/${MODEL_FILE:-Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf}
-      --load-mode mmap
-      --lazy-mode on
-      -ot per_layer_token_embd=CPU
+      --models-dir /models
+      --no-models-autoload
+      --models-max 1
+      --models-memory-margin 1024
       -ngl 99
       --flash-attn on
       -c ${CTX_SIZE:-32768}
       -ctk q8_0
       -ctv q8_0
+      --load-mode mmap
+      --lazy-mode on
+      -ot per_layer_token_embd=CPU
       --jinja
       --host 0.0.0.0
-      --port 8080
-      --parallel 1
+      --port 9931
+      --api-key ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env (run ./setup.sh)}
     ports:
-      - "${LLAMA_BIND:-127.0.0.1}:${LLAMA_PORT:-8080}:8080"
-
-  open-webui:
-    image: ghcr.io/open-webui/open-webui:main
-    container_name: open-webui
-    restart: unless-stopped
-    depends_on:
-      - llama-server
-    environment:
-      OPENAI_API_BASE_URLS: "http://llama-server:8080/v1"
-      OPENAI_API_KEYS: "sk-no-key-required"
-      ENABLE_OLLAMA_API: "false"
-      WEBUI_AUTH: "true"
-    volumes:
-      - ./data/open-webui:/app/backend/data
-    ports:
-      - "${WEBUI_BIND:-0.0.0.0}:${WEBUI_PORT:-3000}:8080"
+      - "${LLAMA_PORT:-9931}:9931"
