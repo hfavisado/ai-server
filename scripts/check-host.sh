@@ -31,8 +31,19 @@ else
   ok "at least 26 GiB visible to the OS"
 fi
 
-vram_bytes=$(cat /sys/class/drm/card0/device/mem_info_vram_total 2>/dev/null || echo 0)
-gtt_bytes=$(cat /sys/class/drm/card0/device/mem_info_gtt_total 2>/dev/null || echo 0)
+# card numbering (card0/card1) is not stable across reboots, so find the device
+gpu_dir=""
+for d in /sys/class/drm/card*/device; do
+  if [ -e "$d/mem_info_vram_total" ]; then gpu_dir="$d"; break; fi
+done
+if [ -n "$gpu_dir" ]; then
+  vram_bytes=$(cat "$gpu_dir/mem_info_vram_total")
+  gtt_bytes=$(cat "$gpu_dir/mem_info_gtt_total")
+  echo "  INFO  GPU device: ${gpu_dir%/device}"
+else
+  vram_bytes=0; gtt_bytes=0
+  bad "no amdgpu device exposing mem_info_vram_total"
+fi
 vram_gib=$((vram_bytes / 1073741824))
 gtt_gib=$((gtt_bytes / 1073741824))
 echo "  INFO  UMA VRAM ${vram_gib} GiB, GTT ${gtt_gib} GiB"
