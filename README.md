@@ -37,11 +37,37 @@ on a 90 GB/s memory bus that is also serving the page cache.
 
 ### 1. BIOS — shrink the UMA frame buffer
 
-Set **UMA Frame Buffer Size** (sometimes "iGPU Memory") to **512 MB** or **2 GB**.
+Path: **Advanced → AMD CBS → NBIO Common Options → GFX Configuration**, then set
+`iGPU Configuration` to `UMA_Specified` and **UMA Frame Buffer Size** to 512 MB or
+2 GB.
+
+If `AMD CBS` is not visible, it is hidden by default on many Minisforum/Beelink
+firmware revisions. Press **Ctrl+F1** on the main BIOS page to reveal it.
 
 The shipped default is often 4 GB, which is carved out of RAM before Linux boots.
 Every gigabyte the iGPU reserves is a gigabyte unavailable to the engram page
 cache. This model needs the opposite of what a discrete-GPU setup wants.
+
+### Linux alternative (firmware-dependent)
+
+Kernel 7.0 added a writable sysfs interface for the carveout. Check for it:
+
+```sh
+ls /sys/class/drm/card*/device/uma/
+cat /sys/class/drm/card0/device/uma/carveout_options
+cat /sys/class/drm/card0/device/uma/carveout
+```
+
+If the directory exists you can pick an index and reboot, no BIOS trip needed:
+
+```sh
+echo 0 | sudo tee /sys/class/drm/card0/device/uma/carveout   # 0 = Minimum (512 MB)
+```
+
+It only appears when the firmware's ATOM VBIOS exposes ATCS function code 0xA.
+**The UM780 XTX does not**, so on this board the BIOS is the only route.
+`amdgpu.vramlimit=` does not help either — it caps what the driver uses, it does
+not return the reserved carveout to the OS.
 
 ### 2. Kernel — raise the GTT
 
