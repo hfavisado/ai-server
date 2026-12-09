@@ -54,7 +54,7 @@ else
   ok "UMA frame buffer is small (${vram_gib} GiB)"
 fi
 if [ "$gtt_gib" -lt 20 ]; then
-  note "GTT is ${gtt_gib} GiB; add amdgpu.gttsize=24576 ttm.pages_limit=6291456 to the kernel command line"
+  note "GTT is ${gtt_gib} GiB; add amdgpu.gttsize=22528 ttm.pages_limit=5767168 to the kernel command line"
 else
   ok "GTT is ${gtt_gib} GiB"
 fi
