@@ -78,10 +78,18 @@ is 13.3 GiB — not enough for a 20.5 GB backbone.
 Add to `GRUB_CMDLINE_LINUX` in `/etc/default/grub`:
 
 ```
-amdgpu.gttsize=24576 ttm.pages_limit=6291456
+amdgpu.gttsize=22528 ttm.pages_limit=5767168
 ```
 
-`24576` is MiB of GTT (24 GiB); `6291456` is that in 4 KiB pages. Then:
+`22528` is MiB of GTT (22 GiB); `5767168` is that in 4 KiB pages.
+
+Why 22 and not more: the IQ4_XS backbone is 20.5 GiB, so 22 GiB clears it with
+~1.5 GiB of slack, and with a 1 GB carveout it leaves about **7.6 GiB** of the
+29.6 GiB `MemTotal` for the OS plus the engram page cache. Pushing GTT to 24 GiB
+spends 2 GiB of that cache on slack you do not need. If llama.cpp reports a
+Vulkan allocation failure, raise it to `24576` / `6291456`.
+
+Then:
 
 ```sh
 sudo update-grub
@@ -91,11 +99,17 @@ sudo reboot
 Verify with:
 
 ```sh
-cat /sys/class/drm/card0/device/mem_info_gtt_total
-cat /proc/meminfo | grep MemTotal
+for d in /sys/class/drm/card*/device; do
+  [ -e "$d/mem_info_vram_total" ] && cat "$d"/mem_info_{vram,gtt}_total
+done
+grep MemTotal /proc/meminfo
 ```
 
-You are aiming for roughly 29–30 GiB of MemTotal and 24 GiB of GTT.
+Card numbering is not stable across reboots — on the reference machine changing
+the carveout moved the device from `card0` to `card1` — so glob rather than
+hardcoding it.
+
+You are aiming for roughly 29–30 GiB of MemTotal, 1 GiB of VRAM and 22 GiB of GTT.
 
 **Note on ReBAR:** it is irrelevant here. Resizable BAR widens the PCIe window a
 discrete card maps its VRAM through. On an APU there is no PCIe link to VRAM —
