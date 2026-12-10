@@ -39,6 +39,10 @@ echo "Client setup (Pi):"
 echo "  export LLAMA_BASE_URL=http://<this-host>:9931"
 echo "  export LLAMA_API_KEY=$api_key"
 echo
+echo "Open WebUI will be at http://<this-host>:3000 — create the first account"
+echo "there, which becomes admin. It holds the API key server-side, so browser"
+echo "users never see it."
+echo
 echo "Next:"
 echo "  1. scripts/check-host.sh      # preflight: RAM, GTT, model files, docker"
 echo "  2. scripts/fetch-model.sh     # download models (~40 GB total)"

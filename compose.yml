@@ -4,8 +4,13 @@ name: ai-server
 # GGUF models discovered from ./models and loaded on demand.
 #
 # Started with no --model, which is what puts llama-server into router mode.
-# Models load explicitly (--no-models-autoload) so the client decides when 20+ GB
-# of weights are pulled into RAM; --models-max 1 guarantees they never overlap.
+# --models-max 1 guarantees two models never overlap.
+#
+# Autoload is ENABLED (no --no-models-autoload) because Open WebUI is a browser
+# client: it lists /v1/models and posts to /v1/chat/completions, and has no notion
+# of POST /models/load. With autoload off it would get `400 model is not loaded`
+# for anything not already resident. The cost is that the first request after a
+# switch blocks for the load (~15 s for the 22 GB model).
 #
 # DO NOT add `--load-mode mmap` or `--lazy-mode on` to these global args. On
 # RADV/APU that makes the model resident both in the page cache and as Vulkan
@@ -28,7 +33,6 @@ services:
       - ./models:/models:ro
     command: >
       --models-dir /models
-      --no-models-autoload
       --models-max 1
       --models-memory-margin 1024
       -ngl 99
@@ -42,3 +46,21 @@ services:
       --api-key ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env (run ./setup.sh)}
     ports:
       - "${LLAMA_PORT:-9931}:9931"
+
+  # Browser front end. Holds the API key server-side so users never see it, and
+  # gives each person an account with their own chat history.
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    depends_on:
+      - llama-server
+    environment:
+      OPENAI_API_BASE_URLS: "http://llama-server:9931/v1"
+      OPENAI_API_KEYS: "${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env (run ./setup.sh)}"
+      ENABLE_OLLAMA_API: "false"
+      WEBUI_AUTH: "${WEBUI_AUTH:-true}"
+    volumes:
+      - ./data/open-webui:/app/backend/data
+    ports:
+      - "${WEBUI_PORT:-3000}:8080"

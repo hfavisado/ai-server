@@ -6,8 +6,10 @@ one OpenAI-compatible endpoint, several GGUF models loaded on demand.
 Target hardware: MINISFORUM UM780 XTX — Ryzen 7 7840HS, Radeon 780M (gfx1103),
 32 GB DDR5-5600 (~90 GB/s), Ubuntu 26.04 LTS, headless.
 
-Intended client: **Pi** (`pi.dev`), which has a built-in `llama.cpp` provider and a
-`/llama` model manager. No web UI is included; Pi is the interface.
+Intended clients: **Pi** (`pi.dev`), which has a built-in `llama.cpp` provider and a
+`/llama` model manager, and **Open WebUI** at `http://<host>:3000` for browsers and
+phones. The web UI holds the API key server-side, so people using it never handle
+credentials.
 
 ## Models
 
@@ -162,12 +164,32 @@ In Pi, `/thinking off` (or a suitable level) is the equivalent.
 
 Behaviour worth expecting:
 
-- The router runs with `--no-models-autoload`, so **nothing loads until you ask**
-  via `/llama`. That is deliberate: a 22 GB load should never be a side effect of
-  a stray request.
-- `/llama` shows loaded and unloaded models and asks before unloading others.
+- **Autoload is on.** Any request naming a model loads it if it is not resident, so
+  the first call after a switch blocks for ~15 s. This is required for Open WebUI:
+  a browser client lists `/v1/models` and posts to `/v1/chat/completions`, and has
+  no way to call `POST /models/load`. With autoload off, non-Pi clients get
+  `400 model is not loaded`.
+- `/llama` still works and is the explicit way to load or unload.
 - Loaded and sleeping models appear in `/model`; sleeping ones wake on selection.
 - Pi never deletes model files.
+
+## Open WebUI
+
+`http://<host>:3000`. The first account created becomes admin.
+
+It is configured with `OPENAI_API_BASE_URLS` pointing at the router and
+`OPENAI_API_KEYS` carrying the same bearer token, both server-side — a browser user
+never types a URL or a key, which is the point.
+
+- **Hide the coder model from shared accounts.** Admin panel → Models lets you
+  toggle visibility. A non-technical user tapping the 22 GB coder unloads their chat
+  model and makes the next message take 15 s.
+- **Thinking is visible.** Both models emit reasoning and Open WebUI shows it in a
+  collapsible block. Suppress it per model in the admin settings if it confuses
+  people.
+- **Phone use:** open the URL in Safari/Chrome and "Add to Home Screen". It becomes
+  a fullscreen PWA with no store install.
+- **LAN only.** Reaching it from outside the house needs a VPN, not a config change.
 
 ## Verifying it is on the GPU
 
