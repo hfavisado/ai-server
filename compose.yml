@@ -15,6 +15,11 @@ name: ai-server
 # Measured 2026-12-12: 19-22 tok/s decode; prefill 339/483/609 tok/s at
 # 1.6k/4.8k/10.7k context.
 #
+# 32768 is the context CEILING on this box, not a conservative choice. At -c
+# 65536 the KV allocation pushes past the 24 GiB GTT and the load dies with
+# "device lost on Vulkan0". Raising it needs a bigger GTT (more RAM) or a smaller
+# backbone quant.
+#
 # Vision is NOT enabled. Adding --mmproj /q4/mmproj-F16.gguf loads the projector
 # on top of the 19.5 GB backbone and overruns the 24 GiB GTT: "device lost on
 # Vulkan0" / vk::Queue::submit: ErrorDeviceLost, ~22 s into the load. Text-only
@@ -50,7 +55,7 @@ services:
       -ot per_layer_token_embd=CPU
       -ngl 99
       --flash-attn on
-      -c ${CTX_SIZE:-65536}
+      -c ${CTX_SIZE:-32768}
       -ctk q8_0
       -ctv q8_0
       --jinja
