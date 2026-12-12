@@ -56,8 +56,8 @@ services:
       -ngl 99
       --flash-attn on
       -c ${CTX_SIZE:-32768}
-      -ctk q8_0
-      -ctv q8_0
+      -ctk ${KV_TYPE:-q8_0}
+      -ctv ${KV_TYPE:-q8_0}
       --jinja
       --parallel 1
       --host 0.0.0.0
