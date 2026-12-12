@@ -37,7 +37,7 @@ expect_failure() {
 run_setup valid
 grep -qx 'RENDER_GID=105' "$work_dir/.env"
 grep -qE '^LLAMA_API_KEY=[0-9a-f]{48}$' "$work_dir/.env"
-[ -d "$work_dir/models" ] || { echo "Setup did not create models/." >&2; exit 1; }
+[ -d "$work_dir/qwen4" ] || { echo "Setup did not create qwen4/." >&2; exit 1; }
 
 # a second run must refuse and leave .env untouched
 before=$(cat "$work_dir/.env")

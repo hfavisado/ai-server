@@ -1,32 +1,30 @@
 #!/bin/sh
-# Download GGUF models into ./models.
+# Download Qwen4-35B-A3B into ./qwen4.
 #
-# Default set is ~40 GB: the coding model and the chat model.
-# Pass --with-qwen4 to add Qwen4-35B-A3B UD-IQ4_XS (+32 GB, runs at ~10 tok/s).
+# Two files carry the model: part 1 is the ~20.5 GB backbone, part 2 is the
+# ~11.5 GB n-gram table that stays on NVMe and is read on demand. mmproj adds
+# vision. ~32 GB total.
 #
-# Layout matters: multi-file and multimodal models must live in their own
-# subdirectory. llama.cpp's router treats each subdirectory as one model.
+# QUANT selects the backbone. UD-IQ4_XS (20.5 GB) is the balance point for a
+# 32 GB APU and the only one measured working here. UD-Q4_K_M (~23.7 GB) pushes
+# past what this box can hold alongside page cache.
 set -eu
 
 cd "$(dirname "$0")/.."
-mkdir -p models
+mkdir -p qwen4
 
-BASE="https://huggingface.co"
+BASE="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main"
+QUANT="${QUANT:-UD-IQ4_XS}"
+NAME="Qwen4-35B-A3B-${QUANT}"
 
-# dest-path : full URL
 FILES="
-qwen3.6-35b-a3b/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf|$BASE/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf
-gemma-4-26b-a4b/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf|$BASE/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf
-gemma-4-26b-a4b/mmproj-F16.gguf|$BASE/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/mmproj-F16.gguf
-"
-
-QWEN4_FILES="
-qwen4-35b-a3b/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf|$BASE/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
-qwen4-35b-a3b/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf|$BASE/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf
+qwen4/${NAME}-00001-of-00002.gguf|${BASE}/${QUANT}/${NAME}-00001-of-00002.gguf
+qwen4/${NAME}-00002-of-00002.gguf|${BASE}/${QUANT}/${NAME}-00002-of-00002.gguf
+qwen4/mmproj-F16.gguf|${BASE}/mmproj-F16.gguf
 "
 
 download() {
-  dest="models/$1"
+  dest=$1
   url=$2
   mkdir -p "$(dirname "$dest")"
   echo "== $(basename "$dest")"
@@ -40,27 +38,13 @@ download() {
   fi
 }
 
-fetch_list() {
-  printf '%s\n' "$1" | while IFS='|' read -r dest url; do
-    [ -n "$dest" ] || continue
-    download "$dest" "$url"
-  done
-}
-
-fetch_list "$FILES"
-
-case "${1:-}" in
-  --with-qwen4) fetch_list "$QWEN4_FILES" ;;
-  "") ;;
-  *) echo "Unknown option: $1" >&2; exit 2 ;;
-esac
+printf '%s\n' "$FILES" | while IFS='|' read -r dest url; do
+  [ -n "$dest" ] || continue
+  download "$dest" "$url"
+done
 
 echo
 echo "== result =="
-find models -name '*.gguf' -printf '%10s  %p\n' 2>/dev/null | sort -k2 || ls -R models
+find qwen4 -name '*.gguf' -printf '%10s  %p\n' 2>/dev/null | sort -k2 || ls -R qwen4
 echo
-echo "Model names the router will expose are the subdirectory names:"
-ls -1 models 2>/dev/null | sed 's/^/  /'
-echo
-echo "Start the router with: docker compose up -d"
-echo "Then in Pi: /llama  (load a model), /model  (select it)"
+echo "compose.yml expects qwen4/${NAME}-00001-of-00002.gguf — update it if QUANT changed."

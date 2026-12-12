@@ -31,7 +31,7 @@ fi
   printf 'RENDER_GID=%s\n' "$render_gid"
   printf 'LLAMA_API_KEY=%s\n' "$api_key"
 } > .env
-mkdir -p models
+mkdir -p qwen4
 
 echo "Created .env with RENDER_GID=$render_gid and a generated LLAMA_API_KEY."
 echo
@@ -45,5 +45,5 @@ echo "users never see it."
 echo
 echo "Next:"
 echo "  1. scripts/check-host.sh      # preflight: RAM, GTT, model files, docker"
-echo "  2. scripts/fetch-model.sh     # download models (~40 GB total)"
+echo "  2. scripts/fetch-model.sh     # download Qwen4 (~32 GB)"
 echo "  3. docker compose up -d"

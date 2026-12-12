@@ -71,21 +71,19 @@ fi
 
 echo
 echo "== models =="
-found=0
-if [ -d models ]; then
-  for d in models/*/; do
-    [ -d "$d" ] || continue
-    n=$(find "$d" -name '*.gguf' | wc -l)
-    sz=$(find "$d" -name '*.gguf' -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s}')
-    [ "$n" -gt 0 ] || continue
-    found=$((found + 1))
-    printf '  INFO  %-24s %d file(s), %s\n' "$(basename "$d")" "$n" "$(numfmt --to=iec --suffix=B "${sz:-0}" 2>/dev/null || echo "${sz} bytes")"
-  done
-fi
-if [ "$found" -eq 0 ]; then
-  bad "no models found (run scripts/fetch-model.sh)"
+# Qwen4 needs 3 files: both split parts plus the vision projector.
+q4_backbone=$(find qwen4 -name '*-00001-of-00002.gguf' 2>/dev/null | head -1)
+if [ -n "$q4_backbone" ]; then
+  parts=$(find qwen4 -name '*-of-00002.gguf' 2>/dev/null | wc -l)
+  sz=$(find qwen4 -name '*.gguf' -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s}')
+  ok "qwen4: $parts/2 split parts, $(numfmt --to=iec --suffix=B "${sz:-0}" 2>/dev/null || echo "${sz} bytes")"
+  [ "$parts" -ge 2 ] || bad "qwen4 split is incomplete (run scripts/fetch-model.sh)"
+  if [ -f qwen4/mmproj-F16.gguf ]; then ok "vision projector present"; else warn "no mmproj — vision disabled"; fi
 else
-  ok "$found model(s) in ./models"
+  bad "no Qwen4 backbone in ./qwen4 (run scripts/fetch-model.sh)"
+fi
+if [ -d models ] && [ -n "$(ls -A models 2>/dev/null)" ]; then
+  warn "./models is not empty but compose.yml only serves ./qwen4"
 fi
 
 echo

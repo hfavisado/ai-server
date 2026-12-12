@@ -1,28 +1,33 @@
 name: ai-server
 
-# llama.cpp in ROUTER mode: one process, one OpenAI-compatible endpoint, many
-# GGUF models discovered from ./models and loaded on demand.
+# Qwen4-35B-A3B, served as ONE fixed model on :9931.
 #
-# Started with no --model, which is what puts llama-server into router mode.
-# --models-max 1 guarantees two models never overlap.
+# Why a single-model server and not router mode: Qwen4 hangs under the router.
+# Pointed at a directory holding its two split GGUFs, the load stalls at 0% CPU
+# with GTT full, the request dies with "request cancelled while waiting for
+# model", and the container then refuses to stop (SIGKILL cannot reap the child,
+# which sits in D state) until the box is rebooted. With -m on part 1 only, the
+# same model loads in 21 s.
 #
-# Autoload is ENABLED (no --no-models-autoload) because Open WebUI is a browser
-# client: it lists /v1/models and posts to /v1/chat/completions, and has no notion
-# of POST /models/load. With autoload off it would get `400 model is not loaded`
-# for anything not already resident. The cost is that the first request after a
-# switch blocks for the load (~15 s for the 22 GB model).
+# Why one model at all: at 19.5 GB resident it covers chat, coding, agent work,
+# translation and vision (via --mmproj) on a 29.64 GiB box. Gemma 4 (17 GB) does
+# not fit alongside it, so there is nothing left for a router to route to.
+# Measured 2026-12-12: 19-22 tok/s decode; prefill 339/483/609 tok/s at
+# 1.6k/4.8k/10.7k context.
 #
-# DO NOT add `--load-mode mmap` or `--lazy-mode on` to these global args. On
-# RADV/APU that makes the model resident both in the page cache and as Vulkan
-# device memory, so a 21.7 GiB model needs ~43 GiB of a 29.6 GiB machine and the
-# child dies with "radv/amdgpu: Not enough memory for command submission" ->
-# "device lost on Vulkan0". Those flags belong only to models that need them
-# (Qwen4's n-gram table); see models.ini and the README.
+# -ot per_layer_token_embd=CPU is MANDATORY. Without it llama.cpp tries to place
+# Qwen4's ~11.5 GB n-gram table in the GPU buffer and OOMs. With it plus
+# --load-mode mmap --lazy-mode on, the table stays on NVMe and is read on demand.
+#
+# Those three flags must NOT be applied globally to a router serving other
+# models: on RADV/APU they make every model resident twice (page cache + Vulkan
+# device memory) and the child dies with "radv/amdgpu: Not enough memory for
+# command submission" -> "device lost on Vulkan0".
 
 services:
-  llama-server:
+  qwen4:
     image: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-vulkan}
-    container_name: llama-server
+    container_name: qwen4
     restart: unless-stopped
     devices:
       - /dev/dri
@@ -30,19 +35,20 @@ services:
       - video
       - "${RENDER_GID:?Set RENDER_GID in .env (run ./setup.sh)}"
     volumes:
-      - ./models:/models:ro
-      - ./models.ini:/models.ini:ro
+      - ./qwen4:/q4:ro
     command: >
-      --models-dir /models
-      --models-preset /models.ini
-      --models-max 1
-      --models-memory-margin 1024
+      -m /q4/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+      --mmproj /q4/mmproj-F16.gguf
+      --load-mode mmap
+      --lazy-mode on
+      -ot per_layer_token_embd=CPU
       -ngl 99
       --flash-attn on
       -c ${CTX_SIZE:-32768}
       -ctk q8_0
       -ctv q8_0
       --jinja
+      --parallel 1
       --host 0.0.0.0
       --port 9931
       --api-key ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env (run ./setup.sh)}
@@ -50,12 +56,13 @@ services:
       - "${LLAMA_PORT:-9931}:9931"
     # The image ships a healthcheck that probes :8080, which this server never
     # listens on — it reports "unhealthy" forever and buries real failures.
+    # The long start period covers the 21 s load plus vision-projector init.
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9931/health"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 90s
+      start_period: 180s
 
   # Browser front end. Holds the API key server-side so users never see it, and
   # gives each person an account with their own chat history.
@@ -64,9 +71,9 @@ services:
     container_name: open-webui
     restart: unless-stopped
     depends_on:
-      - llama-server
+      - qwen4
     environment:
-      OPENAI_API_BASE_URLS: "http://llama-server:9931/v1"
+      OPENAI_API_BASE_URLS: "http://qwen4:9931/v1"
       OPENAI_API_KEYS: "${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env (run ./setup.sh)}"
       ENABLE_OLLAMA_API: "false"
       WEBUI_AUTH: "${WEBUI_AUTH:-true}"

@@ -1,2 +1,4 @@
 .env
 models/
+models-parked/
+qwen4/
