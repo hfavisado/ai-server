@@ -15,10 +15,15 @@ name: ai-server
 # Measured 2026-12-12: 19-22 tok/s decode; prefill 339/483/609 tok/s at
 # 1.6k/4.8k/10.7k context.
 #
-# 32768 is the context CEILING on this box, not a conservative choice. At -c
-# 65536 the KV allocation pushes past the 24 GiB GTT and the load dies with
-# "device lost on Vulkan0". Raising it needs a bigger GTT (more RAM) or a smaller
-# backbone quant.
+# 65536 with q4_0 KV is the shipped configuration, because Hermes Agent refuses
+# any model whose context window is under 64,000 tokens
+# (agent_init.py::_enforce_minimum_context). At q8_0 KV that size does not fit:
+# the load dies with "device lost on Vulkan0". Quarter-precision KV halves the
+# cache and lands at 19.4 GB of the 24 GiB GTT. The cost is slightly coarser
+# attention state, not weights — the backbone stays IQ4_XS.
+#
+# If a client does not need 64k, CTX_SIZE=32768 KV_TYPE=q8_0 is the
+# higher-fidelity pair and the same memory.
 #
 # Vision is NOT enabled. Adding --mmproj /q4/mmproj-F16.gguf loads the projector
 # on top of the 19.5 GB backbone and overruns the 24 GiB GTT: "device lost on
@@ -55,9 +60,9 @@ services:
       -ot per_layer_token_embd=CPU
       -ngl 99
       --flash-attn on
-      -c ${CTX_SIZE:-32768}
-      -ctk ${KV_TYPE:-q8_0}
-      -ctv ${KV_TYPE:-q8_0}
+      -c ${CTX_SIZE:-65536}
+      -ctk ${KV_TYPE:-q4_0}
+      -ctv ${KV_TYPE:-q4_0}
       --jinja
       --parallel 1
       --host 0.0.0.0
