@@ -48,6 +48,14 @@ services:
       --api-key ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env (run ./setup.sh)}
     ports:
       - "${LLAMA_PORT:-9931}:9931"
+    # The image ships a healthcheck that probes :8080, which this server never
+    # listens on — it reports "unhealthy" forever and buries real failures.
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9931/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
 
   # Browser front end. Holds the API key server-side so users never see it, and
   # gives each person an account with their own chat history.
