@@ -31,8 +31,10 @@ services:
       - "${RENDER_GID:?Set RENDER_GID in .env (run ./setup.sh)}"
     volumes:
       - ./models:/models:ro
+      - ./models.ini:/models.ini:ro
     command: >
       --models-dir /models
+      --models-preset /models.ini
       --models-max 1
       --models-memory-margin 1024
       -ngl 99
