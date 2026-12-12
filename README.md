@@ -14,8 +14,8 @@ so people using it never handle credentials.
 
 This used to run llama-server in router mode with three GGUFs. Two things changed:
 
-1. **Qwen4 covers everything on its own** — chat, coding, agent work, translation
-   and vision (via `--mmproj`) — at 19.5 GB resident. Gemma 4 needs 17 GB, so it
+1. **Qwen4 covers nearly everything on its own** — chat, coding, agent work and
+   translation — at 19.5 GB resident. Gemma 4 needs 17 GB, so it
    cannot be resident alongside it on a 29.64 GiB box. There is nothing left to
    route between.
 2. **Router mode hangs on Qwen4.** Pointed at a directory holding its two split
@@ -30,7 +30,7 @@ This used to run llama-server in router mode with three GGUFs. Two things change
 | --- | --- | --- |
 | `qwen4/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` | 20.5 GB | Backbone, ~3B active per token |
 | `qwen4/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf` | 11.5 GB | N-gram table ("engram"), stays on NVMe |
-| `qwen4/mmproj-F16.gguf` | 0.9 GB | Vision projector |
+| `qwen4/mmproj-F16.gguf` | 0.9 GB | Vision projector — downloaded but NOT loaded; see below |
 
 Stored total is ~57B parameters — a ~35B MoE backbone, a **~20B per-layer n-gram
 embedding table**, and a ~2B MTP head — in 32.0 GB on disk, more than this box can
@@ -40,6 +40,12 @@ It runs because the engram is a **lookup structure, not per-token weights**: onl
 the bigram/trigram entries a token hits are ever read. `--load-mode mmap`,
 `--lazy-mode on` and `-ot per_layer_token_embd=CPU` keep it on NVMe and page it in
 on demand.
+
+**Vision is off.** Adding `--mmproj` on top of the 19.5 GB backbone overruns the
+24 GiB GTT — `device lost on Vulkan0`, `vk::Queue::submit: ErrorDeviceLost`, ~22 s
+into the load. Text-only leaves ~4.5 GB of headroom. Either retry vision at a
+smaller `-c`, or bring Gemma 4 back from `~/models-parked` if vision matters more
+than context.
 
 **`-ot per_layer_token_embd=CPU` is mandatory.** Without it llama.cpp tries to
 place the whole 11.5 GB table in the GPU buffer and OOMs.
